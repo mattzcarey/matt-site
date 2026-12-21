@@ -1,5 +1,5 @@
 // The email half of a send_message conversation, received through Email Routing:
-// Matt's replies go to the sender, and the sender's follow-ups go back to Matt.
+// Matt's replies go to the sender, whose own email replies then reach Matt directly.
 
 import PostalMime from "postal-mime";
 import { emitReply, settleWebhooks } from "./events";
@@ -93,7 +93,8 @@ export async function handleReply(
         to: original.email,
         subject,
         text: `${body}\n`,
-        replyTo: message.to,
+        // Straight to Matt: the relay only accepts the address the sender gave, which bounces others.
+        replyTo: env.NOTIFY_EMAIL,
       });
     } else {
       await env.EMAIL.send({
