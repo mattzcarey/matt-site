@@ -24,7 +24,7 @@ deploy to cloudflare workers by pushing to main.
 
 The server is discoverable: `/.well-known/ai-catalog.json` is an AI Catalog whose one entry points to the MCP Server Card at `/mcp/server-card`.
 
-Replying to that email reaches the worker's `email` handler through the Email Routing rule for `reply@mcp.mattzcarey.com`. The reply is stored, forwarded to the sender's email, and served to their agent as the `message.reply` (webhook) and `message.reply.poll` (poll) MCP events. Email replies to that forwarded message are relayed back to the owner, whatever address they come from.
+Replying to that email reaches the worker's `email` handler through the Email Routing rule for `reply@mcp.mattzcarey.com`. The reply is stored, forwarded to the sender's email, and served to their agent as the `message.reply` MCP event, by poll or webhook. One event type serving both needs `checkNow()`, which is not in the published SDK yet, so `vendor/` holds a build of `@modelcontextprotocol/server` from the branch for typescript-sdk issue 3394. Email replies to that forwarded message are relayed back to the owner, whatever address they come from.
 
 ```bash
 pnpm wrangler d1 migrations apply DB --remote   # after adding a migration

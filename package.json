@@ -21,7 +21,7 @@
     "@astrojs/sitemap": "^3.4.1",
     "@astrojs/tailwind": "^6.0.2",
     "@cloudflare/think": "^0.12.1",
-    "@modelcontextprotocol/server": "2.6.0",
+    "@modelcontextprotocol/server": "file:vendor/modelcontextprotocol-server-2.6.0-checknow.tgz",
     "agents": "^0.17.0",
     "ai": "^6.0.0",
     "astro": "^5.11.0",

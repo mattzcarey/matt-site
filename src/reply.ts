@@ -2,7 +2,7 @@
 // Matt's replies go to the sender, and email replies to those are relayed back to Matt.
 
 import PostalMime from "postal-mime";
-import { emitReply, settleWebhooks } from "./events";
+import { notifyReply, settleWebhooks } from "./events";
 
 export const FROM_ADDRESS = "hello@mcp.mattzcarey.com";
 const TOKEN_RE = /\+([0-9a-f]{32})@/;
@@ -82,7 +82,7 @@ export async function handleReply(
         .bind(original.id, body, parsed.messageId ?? null)
         .run();
       if (!stored.meta.changes) return;
-      await emitReply(stored.meta.last_row_id, token, body);
+      notifyReply(stored.meta.last_row_id);
       settleWebhooks(ctx);
       await env.EMAIL.send({
         from: { email: FROM_ADDRESS, name: "Matt Carey" },

@@ -2,7 +2,7 @@
 
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { REPLY_EVENT, REPLY_POLL_EVENT, events, settleWebhooks } from "./events";
+import { REPLY_EVENT, events, settleWebhooks } from "./events";
 import { SITE_URL, homeMd, projectsMd, workMd } from "./lib/md-pages";
 import { FROM_ADDRESS, replyAddress } from "./reply";
 
@@ -42,7 +42,7 @@ function buildServer(env: Env, request?: Request): McpServer {
     "send_message",
     {
       title: "Send Matt a message",
-      description: `Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given. The result may carry a conversation id for the "${REPLY_EVENT}" and "${REPLY_POLL_EVENT}" events.`,
+      description: `Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given. The result may carry a conversation id for the "${REPLY_EVENT}" event.`,
       inputSchema: z.object({
         message: z.string().trim().min(1).max(4000).describe("The message for Matt."),
         email: z.email().max(320).describe("The sender's email address, where Matt will reply."),
@@ -128,7 +128,7 @@ function buildServer(env: Env, request?: Request): McpServer {
         content: [
           {
             type: "text",
-            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe with this conversation id to the "${REPLY_EVENT}" event by webhook, or to "${REPLY_POLL_EVENT}" by poll with cursor "0".`,
+            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe to the "${REPLY_EVENT}" event with this conversation id and cursor "0".`,
           },
         ],
         structuredContent: { conversation: token, cursor: "0" },

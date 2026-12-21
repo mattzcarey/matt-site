@@ -1,8 +1,8 @@
 // MCP events for replies to send_message conversations.
 //
-// A Worker only runs while it handles a request, so one event type cannot serve
-// both modes: webhooks are sent when the reply email arrives (emit-only), and
-// poll reads the stored replies by cursor (check).
+// A Worker only runs while it handles a request, so nothing here relies on timers:
+// poll reads the stored replies by cursor, and the reply email triggers the webhooks.
+// checkNow() comes from the vendored SDK build in vendor/ (typescript-sdk issue 3394).
 
 import {
   EventsError,
@@ -15,7 +15,6 @@ import { env as workerEnv } from "cloudflare:workers";
 import * as z from "zod/v4";
 
 export const REPLY_EVENT = "message.reply";
-export const REPLY_POLL_EVENT = "message.reply.poll";
 
 const env = workerEnv as Env;
 const trustedOrigins = (env.WEBHOOK_TRUSTED_ORIGINS ?? "").split(",").filter(Boolean);
@@ -152,26 +151,12 @@ const inputSchema = z.strictObject({
 const payloadSchema = z.object({ conversation: z.string(), reply: z.string() });
 
 const replies = events.registerEvent(REPLY_EVENT, {
-  emitOnly: true,
   description:
-    "Matt replied to a message sent with send_message. Delivered to a webhook when his reply arrives.",
+    'Matt replied to a message sent with send_message. Subscribe with cursor "0" to include replies already made.',
   inputSchema,
   payloadSchema,
-  // No buffer survives between requests, so there is nothing to replay or poll.
-  replay: false,
-  delivery: { poll: false, push: false },
-  match: (_ctx, event, { conversation }) => event.data.conversation === conversation,
-  onSubscribe: async (_ctx, { conversation }) => {
-    await conversationId(conversation);
-  },
-});
-
-events.registerEvent(REPLY_POLL_EVENT, {
-  description: `The same replies as "${REPLY_EVENT}", for clients that poll. Subscribe with cursor "0" to include replies already made.`,
-  inputSchema,
-  payloadSchema,
-  delivery: { push: false, webhook: false },
-  // Refusing here releases the poll lease an unknown conversation would otherwise hold.
+  // A Worker request is too short-lived to hold a push stream open for a reply.
+  delivery: { push: false },
   onSubscribe: async (_ctx, { conversation }) => {
     await conversationId(conversation);
   },
@@ -179,11 +164,9 @@ events.registerEvent(REPLY_POLL_EVENT, {
     const id = await conversationId(conversation);
 
     if (cursor === null) {
-      const last = await env.DB.prepare(
-        "SELECT coalesce(max(id), 0) AS id FROM replies WHERE message_id = ?",
-      )
-        .bind(id)
-        .first<{ id: number }>();
+      const last = await env.DB.prepare("SELECT coalesce(max(id), 0) AS id FROM replies").first<{
+        id: number;
+      }>();
       return { events: [], cursor: String(last?.id ?? 0) };
     }
 
@@ -206,12 +189,9 @@ events.registerEvent(REPLY_POLL_EVENT, {
   },
 });
 
-/** Sends a stored reply to the conversation's webhook subscribers. */
-export function emitReply(replyId: number, conversation: string, reply: string): Promise<void> {
-  return replies.emit({
-    eventId: `reply-${replyId}`,
-    data: { conversation, reply },
-  });
+/** Sends a stored reply to its conversation's webhook subscribers; reply ids are the cursor. */
+export function notifyReply(replyId: number): void {
+  replies.checkNow(String(replyId - 1));
 }
 
 /** Keeps the request alive until the webhook work it started has finished. */
