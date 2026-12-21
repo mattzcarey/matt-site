@@ -7,6 +7,7 @@ import { SITE_URL, homeMd, projectsMd, workMd } from "./lib/md-pages";
 import { FROM_ADDRESS, replyAddress } from "./reply";
 
 export const MCP_PATH = "/mcp";
+export const SERVER_VERSION = "1.0.0";
 // Past this many notification emails in a day, messages are stored only.
 const DAILY_EMAIL_CAP = 50;
 function oneLine(s: string): string {
@@ -15,7 +16,7 @@ function oneLine(s: string): string {
 
 function buildServer(env: Env, request?: Request): McpServer {
   const server = new McpServer(
-    { name: "mattzcarey.com", version: "1.0.0" },
+    { name: "mattzcarey.com", version: SERVER_VERSION },
     { extensions: [events] },
   );
 

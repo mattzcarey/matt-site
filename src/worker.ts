@@ -11,12 +11,14 @@
 //                            revert, reset)
 //   - /remix-assets/*     -> files served from the fork's workspace
 //   - /mcp                -> the site's MCP server (about_me, send_message)
+//   - /mcp/server-card, /.well-known/ai-catalog.json -> MCP discovery
 
 import { getAgentByName } from "agents";
 import { classifyBot, llmShell, mdPathFor } from "./bots";
 import { legacyBlogRedirect } from "./lib/blog-routes";
 import { MCP_PATH, handleMcp } from "./mcp";
 import { handleReply } from "./reply";
+import { handleDiscovery } from "./server-card";
 import { PASSTHROUGH_HEADER, fetchAppWorker, loadAppWorker } from "./studio/app-worker";
 import { getCookie } from "./studio/cookies";
 import { forkIdFrom, handleRemixAsset, handleStudioApi } from "./studio/router";
@@ -32,6 +34,8 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === MCP_PATH) return handleMcp(request, env, ctx);
+    const discovery = handleDiscovery(request, url.pathname);
+    if (discovery) return discovery;
 
     if (request.method === "GET" || request.method === "HEAD") {
       const destination = legacyBlogRedirect(url.pathname);
