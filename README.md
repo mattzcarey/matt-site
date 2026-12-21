@@ -24,7 +24,7 @@ deploy to cloudflare workers by pushing to main.
 
 The server is discoverable: `/.well-known/ai-catalog.json` is an AI Catalog whose one entry points to the MCP Server Card at `/mcp/server-card`.
 
-Replying to that email reaches the worker's `email` handler through the Email Routing rule for `reply@mcp.mattzcarey.com`. The reply is stored, forwarded to the sender's email, and served to their agent as the `message.reply` (webhook) and `message.reply.poll` (poll) MCP events. The forwarded email sets Reply-To to the owner, so the sender's email replies go straight to him.
+Replying to that email reaches the worker's `email` handler through the Email Routing rule for `reply@mcp.mattzcarey.com`. The reply is stored, forwarded to the sender's email, and served to their agent as the `message.reply` (webhook) and `message.reply.poll` (poll) MCP events. Email replies to that forwarded message are relayed back to the owner, whatever address they come from.
 
 ```bash
 pnpm wrangler d1 migrations apply DB --remote   # after adding a migration

@@ -1,5 +1,5 @@
 // The email half of a send_message conversation, received through Email Routing:
-// Matt's replies go to the sender, whose own email replies then reach Matt directly.
+// Matt's replies go to the sender, and email replies to those are relayed back to Matt.
 
 import PostalMime from "postal-mime";
 import { emitReply, settleWebhooks } from "./events";
@@ -54,17 +54,13 @@ export async function handleReply(
 
   const parsed = await PostalMime.parse(message.raw);
   const headerFrom = parsed.from?.address;
-  const fromOwner =
+  const claimsOwner =
     sameAddress(message.from, env.NOTIFY_EMAIL) && sameAddress(headerFrom, env.NOTIFY_EMAIL);
-  const fromSender =
-    sameAddress(message.from, original.email) && sameAddress(headerFrom, original.email);
   // Email Routing prepends its own Authentication-Results; later ones came with the message.
   const auth = (message.headers.get("authentication-results") ?? "").split(/,\s*(?=[\w.-]+;)/)[0];
   const authenticated = /^\s*mx\.cloudflare\.net;/i.test(auth) && /\bdmarc=pass\b/i.test(auth);
-  if ((!fromOwner && !fromSender) || !authenticated) {
-    message.setReject("Address does not exist");
-    return;
-  }
+  // Only Matt's identity is checked: anyone holding the conversation address may write to him.
+  const fromOwner = claimsOwner && authenticated;
   // Auto-replies and bounces end here, so the two sides cannot loop.
   const autoSubmitted = message.headers.get("auto-submitted");
   if (autoSubmitted && autoSubmitted.toLowerCase() !== "no") return;
@@ -93,15 +89,14 @@ export async function handleReply(
         to: original.email,
         subject,
         text: `${body}\n`,
-        // Straight to Matt: the relay only accepts the address the sender gave, which bounces others.
-        replyTo: env.NOTIFY_EMAIL,
+        replyTo: message.to,
       });
     } else {
       await env.EMAIL.send({
         from: { email: FROM_ADDRESS, name: "mattzcarey.com MCP" },
         to: env.NOTIFY_EMAIL,
         subject,
-        text: `From: ${original.email}\n\n${body}\n`,
+        text: `From: ${headerFrom ?? message.from}\n\n${body}\n`,
         replyTo: message.to,
       });
     }
