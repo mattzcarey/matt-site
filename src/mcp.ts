@@ -5,8 +5,9 @@ import * as z from "zod/v4";
 import { SITE_URL, homeMd, projectsMd, workMd } from "./lib/md-pages";
 
 export const MCP_PATH = "/mcp";
+// Past this many notification emails in a day, messages are stored only.
+const DAILY_EMAIL_CAP = 50;
 const FROM = { email: "hello@mcp.mattzcarey.com", name: "mattzcarey.com MCP" };
-const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
 function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
@@ -38,20 +39,15 @@ function buildServer(env: Env, request?: Request): McpServer {
     {
       title: "Send Matt a message",
       description:
-        "Send a message to Matt Carey. It lands in his inbox. Include a way to reach the sender in `contact` if they want a reply.",
+        "Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given.",
       inputSchema: z.object({
         message: z.string().trim().min(1).max(4000).describe("The message for Matt."),
+        email: z.email().max(320).describe("The sender's email address, where Matt will reply."),
         name: z.string().trim().max(200).optional().describe("Who the message is from."),
-        contact: z
-          .string()
-          .trim()
-          .max(320)
-          .optional()
-          .describe("How Matt can reply: an email address, handle or URL."),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
-    async ({ message, name, contact }) => {
+    async ({ message, email, name }) => {
       const ip = request?.headers.get("cf-connecting-ip") ?? "unknown";
       const { success } = await env.MESSAGE_LIMIT.limit({ key: ip });
       if (!success) {
@@ -61,33 +57,54 @@ function buildServer(env: Env, request?: Request): McpServer {
         };
       }
 
-      const row = await env.DB.prepare(
-        "INSERT INTO messages (name, contact, message, user_agent) VALUES (?, ?, ?, ?) RETURNING id",
-      )
-        .bind(
-          name || null,
-          contact || null,
-          message,
-          request?.headers.get("user-agent")?.slice(0, 500) ?? null,
-        )
-        .first<{ id: number }>();
-
+      // Store and notify independently, so one failing backend does not drop the message.
+      let id: number | undefined;
+      let underCap = true;
       try {
-        const from = name ? oneLine(name) : "someone";
-        await env.EMAIL.send({
-          from: FROM,
-          to: env.NOTIFY_EMAIL,
-          subject: `New message from ${from} via mattzcarey.com/mcp`.slice(0, 200),
-          text: `From: ${from}\nContact: ${contact ? oneLine(contact) : "not given"}\n\n${message}\n`,
-          ...(contact && EMAIL_RE.test(contact) ? { replyTo: contact } : {}),
-        });
-        if (row)
-          await env.DB.prepare("UPDATE messages SET emailed = 1 WHERE id = ?").bind(row.id).run();
+        const row = await env.DB.prepare(
+          "INSERT INTO messages (name, email, message, user_agent) VALUES (?, ?, ?, ?) RETURNING id",
+        )
+          .bind(
+            name || null,
+            email,
+            message,
+            request?.headers.get("user-agent")?.slice(0, 500) ?? null,
+          )
+          .first<{ id: number }>();
+        id = row?.id;
+        const sent = await env.DB.prepare(
+          "SELECT count(*) AS n FROM messages WHERE emailed = 1 AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')",
+        ).first<{ n: number }>();
+        underCap = (sent?.n ?? 0) < DAILY_EMAIL_CAP;
       } catch (err) {
-        // The message is stored either way; the email is only a notification.
-        console.error("send_message: email notification failed", err);
+        console.error("send_message: storing the message failed", err);
       }
 
+      let emailed = false;
+      if (underCap) {
+        try {
+          const from = name ? oneLine(name) : "someone";
+          await env.EMAIL.send({
+            from: FROM,
+            to: env.NOTIFY_EMAIL,
+            subject: `New message from ${from} via mattzcarey.com/mcp`.slice(0, 200),
+            text: `From: ${from} <${email}>\n\n${message}\n`,
+            replyTo: email,
+          });
+          emailed = true;
+          if (id !== undefined)
+            await env.DB.prepare("UPDATE messages SET emailed = 1 WHERE id = ?").bind(id).run();
+        } catch (err) {
+          console.error("send_message: email notification failed", err);
+        }
+      }
+
+      if (id === undefined && !emailed) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Could not deliver the message, try again later." }],
+        };
+      }
       return { content: [{ type: "text", text: "Message sent to Matt." }] };
     },
   );
@@ -95,7 +112,22 @@ function buildServer(env: Env, request?: Request): McpServer {
   return server;
 }
 
-export function handleMcp(request: Request, env: Env): Promise<Response> {
+// Open to browser-based clients: the server is public and uses no cookies.
+function withCors(response: Response, request: Request): Response {
+  const headers = new Headers(response.headers);
+  headers.set("access-control-allow-origin", "*");
+  headers.set("access-control-allow-methods", "POST, OPTIONS");
+  headers.set(
+    "access-control-allow-headers",
+    request.headers.get("access-control-request-headers") ?? "content-type, accept",
+  );
+  headers.set("access-control-expose-headers", "mcp-protocol-version");
+  return new Response(response.body, { status: response.status, headers });
+}
+
+export async function handleMcp(request: Request, env: Env): Promise<Response> {
+  if (request.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), request);
   // The factory runs once per request, so the tools can close over env.
-  return createMcpHandler((ctx) => buildServer(env, ctx.requestInfo)).fetch(request);
+  const handler = createMcpHandler((ctx) => buildServer(env, ctx.requestInfo));
+  return withCors(await handler.fetch(request), request);
 }
