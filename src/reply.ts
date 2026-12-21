@@ -53,10 +53,10 @@ export async function handleReply(message: ForwardableEmailMessage, env: Env): P
     sameAddress(message.from, env.NOTIFY_EMAIL) && sameAddress(headerFrom, env.NOTIFY_EMAIL);
   const fromSender =
     sameAddress(message.from, original.email) && sameAddress(headerFrom, original.email);
-  const auth = message.headers.get("authentication-results") ?? "";
-  console.log("reply: authentication-results", auth);
-  // Refuse a From the receiving server could not authenticate.
-  if ((!fromOwner && !fromSender) || /\bdmarc=fail\b/i.test(auth)) {
+  // Email Routing prepends its own Authentication-Results; later ones came with the message.
+  const auth = (message.headers.get("authentication-results") ?? "").split(/,\s*(?=[\w.-]+;)/)[0];
+  const authenticated = /^\s*mx\.cloudflare\.net;/i.test(auth) && /\bdmarc=pass\b/i.test(auth);
+  if ((!fromOwner && !fromSender) || !authenticated) {
     message.setReject("Address does not exist");
     return;
   }
