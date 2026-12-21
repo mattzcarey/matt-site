@@ -1,20 +1,71 @@
 // MCP server for mattzcarey.com, served at /mcp.
 
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
+import { EventsError, EventsExtension } from "@modelcontextprotocol/server/ext/events";
+import { env as workerEnv } from "cloudflare:workers";
 import * as z from "zod/v4";
 import { SITE_URL, homeMd, projectsMd, workMd } from "./lib/md-pages";
+import { FROM, replyAddress } from "./reply";
 
 export const MCP_PATH = "/mcp";
 // Past this many notification emails in a day, messages are stored only.
 const DAILY_EMAIL_CAP = 50;
-const FROM = { email: "hello@mcp.mattzcarey.com", name: "mattzcarey.com MCP" };
+const REPLY_EVENT = "message.reply";
+
+// One extension serves every per-request server, so it reads bindings from the module-level env.
+const events = new EventsExtension();
+
+events.registerEvent(REPLY_EVENT, {
+  description: "Matt replied to a message sent with send_message.",
+  inputSchema: z.object({
+    conversation: z.string().describe("The conversation id returned by send_message."),
+  }),
+  payloadSchema: z.object({ reply: z.string() }),
+  check: async (ctx, { conversation }, cursor) => {
+    const db = (workerEnv as Env).DB;
+    const original = await db
+      .prepare("SELECT id FROM messages WHERE token = ?")
+      .bind(conversation)
+      .first<{ id: number }>();
+    if (!original) throw new EventsError("notFound", "Unknown conversation");
+
+    if (cursor === null) {
+      const last = await db
+        .prepare("SELECT coalesce(max(id), 0) AS id FROM replies WHERE message_id = ?")
+        .bind(original.id)
+        .first<{ id: number }>();
+      return { events: [], cursor: String(last?.id ?? 0) };
+    }
+
+    const limit = ctx.maxEvents ?? 100;
+    const { results } = await db
+      .prepare(
+        "SELECT id, created_at, body FROM replies WHERE message_id = ? AND id > ? ORDER BY id LIMIT ?",
+      )
+      .bind(original.id, Number(cursor) || 0, limit + 1)
+      .all<{ id: number; created_at: string; body: string }>();
+    const page = results.slice(0, limit);
+    return {
+      events: page.map((r) => ({
+        eventId: `reply-${r.id}`,
+        timestamp: r.created_at,
+        data: { reply: r.body },
+      })),
+      cursor: page.length ? String(page[page.length - 1].id) : cursor,
+      hasMore: results.length > limit,
+    };
+  },
+});
 
 function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
 function buildServer(env: Env, request?: Request): McpServer {
-  const server = new McpServer({ name: "mattzcarey.com", version: "1.0.0" });
+  const server = new McpServer(
+    { name: "mattzcarey.com", version: "1.0.0" },
+    { extensions: [events] },
+  );
 
   server.registerTool(
     "about_me",
@@ -38,8 +89,7 @@ function buildServer(env: Env, request?: Request): McpServer {
     "send_message",
     {
       title: "Send Matt a message",
-      description:
-        "Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given.",
+      description: `Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given. The result may carry a conversation id for the "${REPLY_EVENT}" event.`,
       inputSchema: z.object({
         message: z.string().trim().min(1).max(4000).describe("The message for Matt."),
         email: z.email().max(320).describe("The sender's email address, where Matt will reply."),
@@ -58,17 +108,20 @@ function buildServer(env: Env, request?: Request): McpServer {
       }
 
       // Store and notify independently, so one failing backend does not drop the message.
+      const token = crypto.randomUUID().replaceAll("-", "");
+      const replyTo = replyAddress(env, token);
       let id: number | undefined;
       let underCap = true;
       try {
         const row = await env.DB.prepare(
-          "INSERT INTO messages (name, email, message, user_agent) VALUES (?, ?, ?, ?) RETURNING id",
+          "INSERT INTO messages (name, email, message, user_agent, token) VALUES (?, ?, ?, ?, ?) RETURNING id",
         )
           .bind(
             name || null,
             email,
             message,
             request?.headers.get("user-agent")?.slice(0, 500) ?? null,
+            token,
           )
           .first<{ id: number }>();
         id = row?.id;
@@ -85,11 +138,11 @@ function buildServer(env: Env, request?: Request): McpServer {
         try {
           const from = name ? oneLine(name) : "someone";
           await env.EMAIL.send({
-            from: FROM,
+            from: { ...FROM, name: "mattzcarey.com MCP" },
             to: env.NOTIFY_EMAIL,
             subject: `New message from ${from} via mattzcarey.com/mcp`.slice(0, 200),
             text: `From: ${from} <${email}>\n\n${message}\n`,
-            replyTo: email,
+            replyTo: replyTo ?? email,
           });
           emailed = true;
           if (id !== undefined)
@@ -105,7 +158,19 @@ function buildServer(env: Env, request?: Request): McpServer {
           content: [{ type: "text", text: "Could not deliver the message, try again later." }],
         };
       }
-      return { content: [{ type: "text", text: "Message sent to Matt." }] };
+      // Replies only come back as events when the message was stored and inbound mail is set up.
+      if (id === undefined || !replyTo) {
+        return { content: [{ type: "text", text: "Message sent to Matt." }] };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe to the "${REPLY_EVENT}" event with this conversation id.`,
+          },
+        ],
+        structuredContent: { conversation: token },
+      };
     },
   );
 

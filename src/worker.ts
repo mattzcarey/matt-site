@@ -16,6 +16,7 @@ import { getAgentByName } from "agents";
 import { classifyBot, llmShell, mdPathFor } from "./bots";
 import { legacyBlogRedirect } from "./lib/blog-routes";
 import { MCP_PATH, handleMcp } from "./mcp";
+import { handleReply } from "./reply";
 import { PASSTHROUGH_HEADER, fetchAppWorker, loadAppWorker } from "./studio/app-worker";
 import { getCookie } from "./studio/cookies";
 import { forkIdFrom, handleRemixAsset, handleStudioApi } from "./studio/router";
@@ -25,6 +26,8 @@ export { SystemBroker } from "./studio/system-broker";
 export { UserApp } from "./studio/user-app";
 
 export default {
+  email: handleReply,
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 

@@ -22,6 +22,8 @@ deploy to cloudflare workers by pushing to main.
 
 `https://mattzcarey.com/mcp` is served by the same worker (`src/mcp.ts`) with two tools: `about_me` and `send_message`. Messages are stored in the `matt-site` D1 database and emailed to the address in the `NOTIFY_EMAIL` secret.
 
+Replying to that email reaches the worker's `email` handler through the Email Routing rule for `reply@mcp.mattzcarey.com`. The reply is stored, forwarded to the sender's email, and served to their agent as the `message.reply` MCP event.
+
 ```bash
 pnpm wrangler d1 migrations apply DB --remote   # after adding a migration
 pnpm wrangler secret put NOTIFY_EMAIL           # a verified destination address
