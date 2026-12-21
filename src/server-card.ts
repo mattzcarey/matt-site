@@ -20,7 +20,8 @@ const card = {
     {
       type: "streamable-http",
       url: `${SITE_URL}${MCP_PATH}`,
-      supportedProtocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
+      // The SDK constant lists the initialize-era versions; the handler also serves 2026-07-28.
+      supportedProtocolVersions: ["2026-07-28", ...SUPPORTED_PROTOCOL_VERSIONS],
     },
   ],
 };
