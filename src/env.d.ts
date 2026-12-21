@@ -6,3 +6,8 @@ type Runtime = import("@astrojs/cloudflare").Runtime<Env>;
 declare namespace App {
   interface Locals extends Runtime {}
 }
+
+// Secret: where send_message notifications go.
+interface Env {
+  NOTIFY_EMAIL: string;
+}

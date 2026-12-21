@@ -21,6 +21,7 @@
     "@astrojs/sitemap": "^3.4.1",
     "@astrojs/tailwind": "^6.0.2",
     "@cloudflare/think": "^0.12.1",
+    "@modelcontextprotocol/server": "2.6.0",
     "agents": "^0.17.0",
     "ai": "^6.0.0",
     "astro": "^5.11.0",
@@ -34,6 +35,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260424.1",
+    "@modelcontextprotocol/client": "2.6.0",
     "@tailwindcss/typography": "^0.5.9",
     "@types/node": "^20",
     "autoprefixer": "^10.4.13",

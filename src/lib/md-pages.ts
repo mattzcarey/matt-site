@@ -9,6 +9,7 @@ export const SITE_URL = "https://mattzcarey.com";
 export const home = {
   name: "Matt Carey",
   intro: "Hey I'm Matt,\nwelcome to my website.",
+  now: "I work on MCP at Anthropic.",
   socials: [
     { label: "GitHub", href: "https://github.com/mattzcarey" },
     { label: "Bluesky", href: "https://bsky.app/profile/mattzcarey.com" },
@@ -90,12 +91,19 @@ export interface Role {
 
 export const roles: Role[] = [
   {
-    period: "2025 - Present",
+    period: "2026 - Present",
+    company: "Anthropic",
+    href: "https://anthropic.com",
+    title: "Member of Technical Staff",
+    description: "Working on the Model Context Protocol (MCP).",
+  },
+  {
+    period: "2025 - 2026",
     company: "Cloudflare",
     href: "https://cloudflare.com",
     title: "Senior Systems Engineer",
     description:
-      "Agents and MCP. Built the first versions of Artifacts and maintain a bunch of tools for agents.",
+      "Agents and MCP. Built the first versions of Artifacts and maintained a bunch of tools for agents.",
   },
   {
     period: "2024 - 2025",
@@ -137,7 +145,7 @@ function isoDate(date: Date): string {
 
 export function homeMd(): string {
   const links = home.socials.map((s) => `- [${s.label}](${s.href})`).join("\n");
-  return `# ${home.name}\n\n${home.intro.replace("\n", " ")}\n\nAI Engineer and Community Builder based between London and Lisbon.\n\nFind me on:\n\n${links}\n\nMore: [Blog](${SITE_URL}/blog.md) · [Projects](${SITE_URL}/projects.md) · [Work](${SITE_URL}/work.md)\n`;
+  return `# ${home.name}\n\n${home.intro.replace("\n", " ")}\n\n${home.now}\n\nAI Engineer and Community Builder based between London and Lisbon.\n\nFind me on:\n\n${links}\n\nGet in contact: connect my MCP server to your agent at ${SITE_URL}/mcp\n\nMore: [Blog](${SITE_URL}/blog.md) · [Projects](${SITE_URL}/projects.md) · [Work](${SITE_URL}/work.md)\n`;
 }
 
 export function projectsMd(): string {

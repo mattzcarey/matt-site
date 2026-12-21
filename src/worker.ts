@@ -10,10 +10,12 @@
 //   - /api/remix/*        -> the studio API (agent SSE, previews, state,
 //                            revert, reset)
 //   - /remix-assets/*     -> files served from the fork's workspace
+//   - /mcp                -> the site's MCP server (about_me, send_message)
 
 import { getAgentByName } from "agents";
 import { classifyBot, llmShell, mdPathFor } from "./bots";
 import { legacyBlogRedirect } from "./lib/blog-routes";
+import { MCP_PATH, handleMcp } from "./mcp";
 import { PASSTHROUGH_HEADER, fetchAppWorker, loadAppWorker } from "./studio/app-worker";
 import { getCookie } from "./studio/cookies";
 import { forkIdFrom, handleRemixAsset, handleStudioApi } from "./studio/router";
@@ -25,6 +27,8 @@ export { UserApp } from "./studio/user-app";
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === MCP_PATH) return handleMcp(request, env);
 
     if (request.method === "GET" || request.method === "HEAD") {
       const destination = legacyBlogRedirect(url.pathname);
