@@ -16,6 +16,12 @@ const {
   image = '/og.jpg',
   canonicalURL,
 } = Astro.props;
+
+const contactPrompt = encodeURIComponent(
+  'Use the MCP server at https://mattzcarey.com/mcp to send Matt Carey a message. The message is whatever I say next.',
+);
+const contactLink =
+  'underline text-neutral-800 dark:text-neutral-200 hover:text-neutral-600 dark:hover:text-neutral-400 transition-all';
 ---
 
 <!DOCTYPE html>
@@ -79,7 +85,9 @@ const {
       class="mt-16 mx-2 md:mr-0 md:ml-[150px] pt-6 border-t border-neutral-200 dark:border-neutral-800 text-sm text-neutral-600 dark:text-neutral-400"
     >
       Get in contact? Connect my MCP to your agent:
-      <code class="text-neutral-800 dark:text-neutral-200 select-all">https://mattzcarey.com/mcp</code>
+      <a class={contactLink} href={`https://claude.ai/new?q=${contactPrompt}`} target="_blank" rel="noopener noreferrer">Claude</a>
+      ·
+      <a class={contactLink} href={`https://chatgpt.com/?q=${contactPrompt}`} target="_blank" rel="noopener noreferrer">ChatGPT</a>
     </footer>
     <Fragment set:html={appOverlay()} />
   </body>

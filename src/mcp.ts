@@ -5,7 +5,7 @@ import { EventsError, EventsExtension } from "@modelcontextprotocol/server/ext/e
 import { env as workerEnv } from "cloudflare:workers";
 import * as z from "zod/v4";
 import { SITE_URL, homeMd, projectsMd, workMd } from "./lib/md-pages";
-import { FROM, replyAddress } from "./reply";
+import { FROM_ADDRESS, replyAddress } from "./reply";
 
 export const MCP_PATH = "/mcp";
 // Past this many notification emails in a day, messages are stored only.
@@ -15,24 +15,35 @@ const REPLY_EVENT = "message.reply";
 // One extension serves every per-request server, so it reads bindings from the module-level env.
 const events = new EventsExtension();
 
+async function conversationId(conversation: string): Promise<number> {
+  const original = await (workerEnv as Env).DB.prepare("SELECT id FROM messages WHERE token = ?")
+    .bind(conversation)
+    .first<{ id: number }>();
+  if (!original) throw new EventsError("notFound", "Unknown conversation");
+  return original.id;
+}
+
 events.registerEvent(REPLY_EVENT, {
-  description: "Matt replied to a message sent with send_message.",
+  description:
+    'Matt replied to a message sent with send_message. Subscribe with cursor "0" to include replies already made.',
   inputSchema: z.object({
     conversation: z.string().describe("The conversation id returned by send_message."),
   }),
   payloadSchema: z.object({ reply: z.string() }),
+  // Poll only: a Worker request is too short-lived to hold a push stream open for a reply.
+  delivery: { push: false },
+  // Refusing here releases the poll lease an unknown conversation would otherwise hold.
+  onSubscribe: async (_ctx, { conversation }) => {
+    await conversationId(conversation);
+  },
   check: async (ctx, { conversation }, cursor) => {
+    const id = await conversationId(conversation);
     const db = (workerEnv as Env).DB;
-    const original = await db
-      .prepare("SELECT id FROM messages WHERE token = ?")
-      .bind(conversation)
-      .first<{ id: number }>();
-    if (!original) throw new EventsError("notFound", "Unknown conversation");
 
     if (cursor === null) {
       const last = await db
         .prepare("SELECT coalesce(max(id), 0) AS id FROM replies WHERE message_id = ?")
-        .bind(original.id)
+        .bind(id)
         .first<{ id: number }>();
       return { events: [], cursor: String(last?.id ?? 0) };
     }
@@ -42,7 +53,7 @@ events.registerEvent(REPLY_EVENT, {
       .prepare(
         "SELECT id, created_at, body FROM replies WHERE message_id = ? AND id > ? ORDER BY id LIMIT ?",
       )
-      .bind(original.id, Number(cursor) || 0, limit + 1)
+      .bind(id, Number(cursor) || 0, limit + 1)
       .all<{ id: number; created_at: string; body: string }>();
     const page = results.slice(0, limit);
     return {
@@ -138,7 +149,7 @@ function buildServer(env: Env, request?: Request): McpServer {
         try {
           const from = name ? oneLine(name) : "someone";
           await env.EMAIL.send({
-            from: { ...FROM, name: "mattzcarey.com MCP" },
+            from: { email: FROM_ADDRESS, name: "mattzcarey.com MCP" },
             to: env.NOTIFY_EMAIL,
             subject: `New message from ${from} via mattzcarey.com/mcp`.slice(0, 200),
             text: `From: ${from} <${email}>\n\n${message}\n`,
@@ -166,10 +177,10 @@ function buildServer(env: Env, request?: Request): McpServer {
         content: [
           {
             type: "text",
-            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe to the "${REPLY_EVENT}" event with this conversation id.`,
+            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe to the "${REPLY_EVENT}" event with this conversation id and cursor "0".`,
           },
         ],
-        structuredContent: { conversation: token },
+        structuredContent: { conversation: token, cursor: "0" },
       };
     },
   );
