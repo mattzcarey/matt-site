@@ -31,7 +31,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.pathname === MCP_PATH) return handleMcp(request, env);
+    if (url.pathname === MCP_PATH) return handleMcp(request, env, ctx);
 
     if (request.method === "GET" || request.method === "HEAD") {
       const destination = legacyBlogRedirect(url.pathname);

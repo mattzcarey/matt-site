@@ -2,6 +2,7 @@
 // Matt's replies go to the sender, and the sender's follow-ups go back to Matt.
 
 import PostalMime from "postal-mime";
+import { emitReply, settleWebhooks } from "./events";
 
 export const FROM_ADDRESS = "hello@mcp.mattzcarey.com";
 const TOKEN_RE = /\+([0-9a-f]{32})@/;
@@ -35,7 +36,11 @@ function sameAddress(a: string | undefined, b: string): boolean {
   return a?.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
-export async function handleReply(message: ForwardableEmailMessage, env: Env): Promise<void> {
+export async function handleReply(
+  message: ForwardableEmailMessage,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<void> {
   const token = TOKEN_RE.exec(message.to.toLowerCase())?.[1];
   const original = token
     ? await env.DB.prepare("SELECT id, email FROM messages WHERE token = ?")
@@ -81,6 +86,8 @@ export async function handleReply(message: ForwardableEmailMessage, env: Env): P
         .bind(original.id, body, parsed.messageId ?? null)
         .run();
       if (!stored.meta.changes) return;
+      await emitReply(stored.meta.last_row_id, token, body);
+      settleWebhooks(ctx);
       await env.EMAIL.send({
         from: { email: FROM_ADDRESS, name: "Matt Carey" },
         to: original.email,

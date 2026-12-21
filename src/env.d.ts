@@ -10,4 +10,6 @@ declare namespace App {
 // Secret: where send_message notifications go.
 interface Env {
   NOTIFY_EMAIL: string;
+  // Development only: comma-separated origins exempt from the webhook https rule.
+  WEBHOOK_TRUSTED_ORIGINS?: string;
 }

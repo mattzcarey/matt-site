@@ -1,73 +1,14 @@
 // MCP server for mattzcarey.com, served at /mcp.
 
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
-import { EventsError, EventsExtension } from "@modelcontextprotocol/server/ext/events";
-import { env as workerEnv } from "cloudflare:workers";
 import * as z from "zod/v4";
+import { REPLY_EVENT, REPLY_POLL_EVENT, events, settleWebhooks } from "./events";
 import { SITE_URL, homeMd, projectsMd, workMd } from "./lib/md-pages";
 import { FROM_ADDRESS, replyAddress } from "./reply";
 
 export const MCP_PATH = "/mcp";
 // Past this many notification emails in a day, messages are stored only.
 const DAILY_EMAIL_CAP = 50;
-const REPLY_EVENT = "message.reply";
-
-// One extension serves every per-request server, so it reads bindings from the module-level env.
-const events = new EventsExtension();
-
-async function conversationId(conversation: string): Promise<number> {
-  const original = await (workerEnv as Env).DB.prepare("SELECT id FROM messages WHERE token = ?")
-    .bind(conversation)
-    .first<{ id: number }>();
-  if (!original) throw new EventsError("notFound", "Unknown conversation");
-  return original.id;
-}
-
-events.registerEvent(REPLY_EVENT, {
-  description:
-    'Matt replied to a message sent with send_message. Subscribe with cursor "0" to include replies already made.',
-  inputSchema: z.object({
-    conversation: z.string().describe("The conversation id returned by send_message."),
-  }),
-  payloadSchema: z.object({ reply: z.string() }),
-  // Poll only: a Worker request is too short-lived to hold a push stream open for a reply.
-  delivery: { push: false },
-  // Refusing here releases the poll lease an unknown conversation would otherwise hold.
-  onSubscribe: async (_ctx, { conversation }) => {
-    await conversationId(conversation);
-  },
-  check: async (ctx, { conversation }, cursor) => {
-    const id = await conversationId(conversation);
-    const db = (workerEnv as Env).DB;
-
-    if (cursor === null) {
-      const last = await db
-        .prepare("SELECT coalesce(max(id), 0) AS id FROM replies WHERE message_id = ?")
-        .bind(id)
-        .first<{ id: number }>();
-      return { events: [], cursor: String(last?.id ?? 0) };
-    }
-
-    const limit = ctx.maxEvents ?? 100;
-    const { results } = await db
-      .prepare(
-        "SELECT id, created_at, body FROM replies WHERE message_id = ? AND id > ? ORDER BY id LIMIT ?",
-      )
-      .bind(id, Number(cursor) || 0, limit + 1)
-      .all<{ id: number; created_at: string; body: string }>();
-    const page = results.slice(0, limit);
-    return {
-      events: page.map((r) => ({
-        eventId: `reply-${r.id}`,
-        timestamp: r.created_at,
-        data: { reply: r.body },
-      })),
-      cursor: page.length ? String(page[page.length - 1].id) : cursor,
-      hasMore: results.length > limit,
-    };
-  },
-});
-
 function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
@@ -100,13 +41,17 @@ function buildServer(env: Env, request?: Request): McpServer {
     "send_message",
     {
       title: "Send Matt a message",
-      description: `Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given. The result may carry a conversation id for the "${REPLY_EVENT}" event.`,
+      description: `Send a message to Matt Carey. It lands in his inbox and he replies by email to the address given. The result may carry a conversation id for the "${REPLY_EVENT}" and "${REPLY_POLL_EVENT}" events.`,
       inputSchema: z.object({
         message: z.string().trim().min(1).max(4000).describe("The message for Matt."),
         email: z.email().max(320).describe("The sender's email address, where Matt will reply."),
         name: z.string().trim().max(200).optional().describe("Who the message is from."),
       }),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: true,
+      },
     },
     async ({ message, email, name }) => {
       const ip = request?.headers.get("cf-connecting-ip") ?? "unknown";
@@ -166,7 +111,12 @@ function buildServer(env: Env, request?: Request): McpServer {
       if (id === undefined && !emailed) {
         return {
           isError: true,
-          content: [{ type: "text", text: "Could not deliver the message, try again later." }],
+          content: [
+            {
+              type: "text",
+              text: "Could not deliver the message, try again later.",
+            },
+          ],
         };
       }
       // Replies only come back as events when the message was stored and inbound mail is set up.
@@ -177,7 +127,7 @@ function buildServer(env: Env, request?: Request): McpServer {
         content: [
           {
             type: "text",
-            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe to the "${REPLY_EVENT}" event with this conversation id and cursor "0".`,
+            text: `Message sent to Matt. Conversation id: ${token}. He replies by email to ${email}; to receive the reply here too, subscribe with this conversation id to the "${REPLY_EVENT}" event by webhook, or to "${REPLY_POLL_EVENT}" by poll with cursor "0".`,
           },
         ],
         structuredContent: { conversation: token, cursor: "0" },
@@ -201,9 +151,30 @@ function withCors(response: Response, request: Request): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-export async function handleMcp(request: Request, env: Env): Promise<Response> {
+async function isSubscribe(request: Request): Promise<boolean> {
+  if (request.method !== "POST") return false;
+  const body: unknown = await request
+    .clone()
+    .json()
+    .catch(() => null);
+  return (body as { method?: unknown } | null)?.method === "events/subscribe";
+}
+
+export async function handleMcp(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
   if (request.method === "OPTIONS") return withCors(new Response(null, { status: 204 }), request);
   // The factory runs once per request, so the tools can close over env.
-  const handler = createMcpHandler((ctx) => buildServer(env, ctx.requestInfo));
-  return withCors(await handler.fetch(request), request);
+  // Each subscribe can make the worker POST to a caller's URL, so they are limited per client.
+  if (request.headers.get("mcp-method") === "events/subscribe" || (await isSubscribe(request))) {
+    const key = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await env.SUBSCRIBE_LIMIT.limit({ key });
+    if (!success) return withCors(new Response("Too many requests", { status: 429 }), request);
+  }
+  const handler = createMcpHandler((reqCtx) => buildServer(env, reqCtx.requestInfo));
+  const response = await handler.fetch(request);
+  settleWebhooks(ctx);
+  return withCors(response, request);
 }
