@@ -2,6 +2,13 @@
 import Icon from '../components/icons.astro';
 import Sidebar from '../components/Sidebar.astro';
 import Layout from '../layouts/Layout.astro';
+
+// Opens the assistant with a prompt that sends Matt a message through his MCP server.
+const contactPrompt = encodeURIComponent(
+  'Use the MCP server at https://mattzcarey.com/mcp to send Matt Carey a message. The message is whatever I say next.',
+);
+const iconLink =
+  'text-neutral-600 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition-all';
 ---
 
 <Layout title="Matt Carey">
@@ -60,6 +67,30 @@ import Layout from '../layouts/Layout.astro';
             title="LinkedIn"
           >
             <Icon name="linkedin" class="w-6 h-6" />
+          </a>
+        </div>
+      </div>
+
+      <div class="mt-8">
+        <h2 class="text-neutral-800 dark:text-neutral-200 mb-6">Or ping me via:</h2>
+        <div class="flex items-center gap-6">
+          <a
+            href={`https://claude.ai/new?q=${contactPrompt}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            class={iconLink}
+            title="Claude"
+          >
+            <Icon name="claude" class="w-6 h-6" />
+          </a>
+          <a
+            href={`https://chatgpt.com/?q=${contactPrompt}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            class={iconLink}
+            title="ChatGPT"
+          >
+            <Icon name="chatgpt" class="w-6 h-6" />
           </a>
         </div>
       </div>
